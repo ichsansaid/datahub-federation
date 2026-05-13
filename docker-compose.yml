@@ -1,0 +1,144 @@
+services:
+  # ==========================================================================
+  # Infrastructure
+  # ==========================================================================
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: datahub-postgres
+    environment:
+      POSTGRES_USER: datahub
+      POSTGRES_PASSWORD: datahub_secret
+      POSTGRES_DB: datahub_federation
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./internal/shared/migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datahub -d datahub_federation"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: datahub-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ==========================================================================
+  # Governance Registry (Control Plane) — port 8079
+  # ==========================================================================
+
+  governance:
+    build:
+      context: .
+      target: governance
+    container_name: datahub-governance
+    ports:
+      - "8079:8079"
+    environment:
+      DATABASE_URL: postgres://datahub:datahub_secret@postgres:5432/datahub_federation?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      PORT: "8079"
+      CACHE_TTL: "300"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8079/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ==========================================================================
+  # Federation Engine (Data Plane) — port 8081
+  # ==========================================================================
+
+  federation:
+    build:
+      context: .
+      target: federation
+    container_name: datahub-federation
+    ports:
+      - "8081:8081"
+    environment:
+      DATABASE_URL: postgres://datahub:datahub_secret@postgres:5432/datahub_federation?sslmode=disable
+      REDIS_ADDR: redis:6379
+      FEDERATION_PORT: "8081"
+      WORKER_POOL_SIZE: "100"
+      API_KEY_HEADER: X-API-Key
+      GRAPHQL_TIMEOUT: 30s
+      CACHE_TTL: "300"
+      AUDIT_BUFFER_SIZE: "1000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      governance:
+        condition: service_healthy
+
+  # ==========================================================================
+  # Example API Sources
+  # ==========================================================================
+
+  merchant-service:
+    build:
+      context: .
+      target: merchant-service
+    container_name: datahub-merchant-service
+    ports:
+      - "8082:8082"
+    environment:
+      GOVERNANCE_URL: http://governance:8079
+      PORT: "8082"
+    depends_on:
+      governance:
+        condition: service_healthy
+
+  customer-service:
+    build:
+      context: .
+      target: customer-service
+    container_name: datahub-customer-service
+    ports:
+      - "8083:8083"
+    environment:
+      GOVERNANCE_URL: http://governance:8079
+      PORT: "8083"
+    depends_on:
+      governance:
+        condition: service_healthy
+
+  # ==========================================================================
+  # Governance Dashboard (Frontend) — port 3000
+  # ==========================================================================
+
+  dashboard:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: datahub-dashboard
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_GOVERNANCE_API_URL: http://localhost:8079
+    depends_on:
+      governance:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
