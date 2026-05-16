@@ -4,11 +4,11 @@ import { useState, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRelations } from "@/features/relations/hooks/use-relations";
 import { useServices } from "@/features/services/hooks/use-services";
+import { useServiceEntities } from "@/features/entities/hooks/use-service-entities";
 import { CrossServiceRelation, CreateRelationRequest } from "@/features/relations/domain/relation.entity";
 import { useToast } from "@shared/components/toast";
 import { Table } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
 import { Card } from "@/components/ui/card";
@@ -39,22 +39,97 @@ export default function RelationsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Derive service names from IDs for the entity hooks
+  const sourceServiceName = useMemo(
+    () => services.find((s) => s.ID === formSourceServiceId)?.Name ?? null,
+    [services, formSourceServiceId]
+  );
+  const targetServiceName = useMemo(
+    () => services.find((s) => s.ID === formTargetServiceId)?.Name ?? null,
+    [services, formTargetServiceId]
+  );
+
+  // Fetch entities for source and target services
+  const {
+    entities: sourceEntities,
+    loading: sourceEntitiesLoading,
+    error: sourceEntitiesError,
+    retry: retrySourceEntities,
+  } = useServiceEntities(sourceServiceName);
+
+  const {
+    entities: targetEntities,
+    loading: targetEntitiesLoading,
+    error: targetEntitiesError,
+    retry: retryTargetEntities,
+  } = useServiceEntities(targetServiceName);
+
+  // Derive field options from selected entity
+  const sourceFields = useMemo(() => {
+    const entity = sourceEntities.find((e) => e.name === formSourceEntity);
+    return entity?.fields ?? [];
+  }, [sourceEntities, formSourceEntity]);
+
+  const targetFields = useMemo(() => {
+    const entity = targetEntities.find((e) => e.name === formTargetEntity);
+    return entity?.fields ?? [];
+  }, [targetEntities, formTargetEntity]);
+
   const serviceOptions = [
     { value: "", label: "Select a service..." },
     ...services.map((s) => ({ value: s.ID, label: s.Name })),
   ];
 
+  const sourceEntityOptions = useMemo(() => [
+    { value: "", label: sourceEntitiesLoading ? "Loading..." : "Select an entity..." },
+    ...sourceEntities.map((e) => ({ value: e.name, label: e.name })),
+  ], [sourceEntities, sourceEntitiesLoading]);
+
+  const targetEntityOptions = useMemo(() => [
+    { value: "", label: targetEntitiesLoading ? "Loading..." : "Select an entity..." },
+    ...targetEntities.map((e) => ({ value: e.name, label: e.name })),
+  ], [targetEntities, targetEntitiesLoading]);
+
+  const sourceFieldOptions = useMemo(() => [
+    { value: "", label: "Select a field..." },
+    ...sourceFields.map((f) => ({ value: f.name, label: `${f.name} (${f.type})` })),
+  ], [sourceFields]);
+
+  const targetFieldOptions = useMemo(() => [
+    { value: "", label: "Select a field..." },
+    ...targetFields.map((f) => ({ value: f.name, label: `${f.name} (${f.type})` })),
+  ], [targetFields]);
+
   const getServiceName = (id: string) => {
     return services.find((s) => s.ID === id)?.Name ?? id;
   };
 
-  const openCreateModal = () => {
-    setFormSourceServiceId("");
+  // Cascading reset handlers
+  const handleSourceServiceChange = (serviceId: string) => {
+    setFormSourceServiceId(serviceId);
     setFormSourceEntity("");
     setFormSourceField("");
-    setFormTargetServiceId("");
+  };
+
+  const handleSourceEntityChange = (entityName: string) => {
+    setFormSourceEntity(entityName);
+    setFormSourceField("");
+  };
+
+  const handleTargetServiceChange = (serviceId: string) => {
+    setFormTargetServiceId(serviceId);
     setFormTargetEntity("");
     setFormTargetField("");
+  };
+
+  const handleTargetEntityChange = (entityName: string) => {
+    setFormTargetEntity(entityName);
+    setFormTargetField("");
+  };
+
+  const openCreateModal = () => {
+    handleSourceServiceChange("");
+    handleTargetServiceChange("");
     setFormError(null);
     setShowCreateModal(true);
   };
@@ -62,11 +137,11 @@ export default function RelationsPage() {
   const handleCreate = async () => {
     if (
       !formSourceServiceId ||
-      !formSourceEntity.trim() ||
-      !formSourceField.trim() ||
+      !formSourceEntity ||
+      !formSourceField ||
       !formTargetServiceId ||
-      !formTargetEntity.trim() ||
-      !formTargetField.trim()
+      !formTargetEntity ||
+      !formTargetField
     ) {
       setFormError("All fields are required.");
       return;
@@ -77,11 +152,11 @@ export default function RelationsPage() {
     try {
       const data: CreateRelationRequest = {
         source_service_id: formSourceServiceId,
-        source_entity: formSourceEntity.trim(),
-        source_field: formSourceField.trim(),
+        source_entity: formSourceEntity,
+        source_field: formSourceField,
         target_service_id: formTargetServiceId,
-        target_entity: formTargetEntity.trim(),
-        target_field: formTargetField.trim(),
+        target_entity: formTargetEntity,
+        target_field: formTargetField,
       };
       await create(data);
       setShowCreateModal(false);
@@ -239,19 +314,33 @@ export default function RelationsPage() {
               label="Service"
               options={serviceOptions}
               value={formSourceServiceId}
-              onChange={(e) => setFormSourceServiceId(e.target.value)}
+              onChange={(e) => handleSourceServiceChange(e.target.value)}
             />
-            <Input
+            {sourceEntitiesError && (
+              <div className="flex items-center gap-2 text-sm text-red-600">
+                <span>{sourceEntitiesError}</span>
+                <button
+                  type="button"
+                  onClick={retrySourceEntities}
+                  className="underline text-red-700 hover:text-red-800"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            <Select
               label="Entity"
+              options={sourceEntityOptions}
               value={formSourceEntity}
-              onChange={(e) => setFormSourceEntity(e.target.value)}
-              placeholder="e.g., Merchant"
+              onChange={(e) => handleSourceEntityChange(e.target.value)}
+              disabled={!formSourceServiceId || sourceEntitiesLoading}
             />
-            <Input
+            <Select
               label="Field"
+              options={sourceFieldOptions}
               value={formSourceField}
               onChange={(e) => setFormSourceField(e.target.value)}
-              placeholder="e.g., merchant_id"
+              disabled={!formSourceEntity}
             />
           </div>
 
@@ -265,19 +354,33 @@ export default function RelationsPage() {
               label="Service"
               options={serviceOptions}
               value={formTargetServiceId}
-              onChange={(e) => setFormTargetServiceId(e.target.value)}
+              onChange={(e) => handleTargetServiceChange(e.target.value)}
             />
-            <Input
+            {targetEntitiesError && (
+              <div className="flex items-center gap-2 text-sm text-red-600">
+                <span>{targetEntitiesError}</span>
+                <button
+                  type="button"
+                  onClick={retryTargetEntities}
+                  className="underline text-red-700 hover:text-red-800"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            <Select
               label="Entity"
+              options={targetEntityOptions}
               value={formTargetEntity}
-              onChange={(e) => setFormTargetEntity(e.target.value)}
-              placeholder="e.g., Order"
+              onChange={(e) => handleTargetEntityChange(e.target.value)}
+              disabled={!formTargetServiceId || targetEntitiesLoading}
             />
-            <Input
+            <Select
               label="Field"
+              options={targetFieldOptions}
               value={formTargetField}
               onChange={(e) => setFormTargetField(e.target.value)}
-              placeholder="e.g., merchant_id"
+              disabled={!formTargetEntity}
             />
           </div>
 
