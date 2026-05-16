@@ -28,6 +28,7 @@ type TenantRepository interface {
 	DeleteView(ctx context.Context, viewID string) error
 	ListViews(ctx context.Context, tenantID string) ([]domain.TenantView, error)
 	ViewNameExists(ctx context.Context, tenantID, viewName string) (bool, error)
+	ListAllViewsPaginated(ctx context.Context, filter ViewListFilter, params domain.PaginationParams) ([]ViewListItem, int, error)
 }
 
 // CachePort is the port interface for cache invalidation.
@@ -249,12 +250,34 @@ func (tpm *TenantPolicyManager) ListTenants(ctx context.Context) ([]domain.Tenan
 	return active, nil
 }
 
+// GetTenant returns a tenant by ID.
+func (tpm *TenantPolicyManager) GetTenant(ctx context.Context, id string) (*domain.Tenant, error) {
+	if id == "" {
+		return nil, fmt.Errorf("tenant ID must not be empty")
+	}
+	tenant, err := tpm.tenantRepo.GetTenant(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get tenant: %w", err)
+	}
+	return tenant, nil
+}
+
 // ListViews returns all views for a given tenant.
 func (tpm *TenantPolicyManager) ListViews(ctx context.Context, tenantID string) ([]domain.TenantView, error) {
 	if tenantID == "" {
 		return nil, fmt.Errorf("tenant ID must not be empty")
 	}
 	return tpm.tenantRepo.ListViews(ctx, tenantID)
+}
+
+// ListAllViews returns a paginated list of all views across all tenants,
+// with optional filtering by tenant, status, and search.
+func (tpm *TenantPolicyManager) ListAllViews(
+	ctx context.Context,
+	filter ViewListFilter,
+	params domain.PaginationParams,
+) ([]ViewListItem, int, error) {
+	return tpm.tenantRepo.ListAllViewsPaginated(ctx, filter, params)
 }
 
 // validateViewConfig validates that entities and fields referenced in the view

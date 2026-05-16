@@ -173,6 +173,10 @@ func (m *mockTenantRepository) ViewNameExists(_ context.Context, tenantID, viewN
 	return false, nil
 }
 
+func (m *mockTenantRepository) ListAllViewsPaginated(_ context.Context, _ ViewListFilter, _ domain.PaginationParams) ([]ViewListItem, int, error) {
+	return nil, 0, nil
+}
+
 // --- Mock SchemaRepository ---
 
 type mockSchemaRepoForTenant struct {

@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/datahub-federation/datahub-federation/internal/governance/domain"
+	"github.com/datahub-federation/datahub-federation/internal/governance/usecase"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -333,6 +336,105 @@ func (r *TenantRepo) ViewNameExists(ctx context.Context, tenantID, viewName stri
 	}
 
 	return exists, nil
+}
+
+// ListAllViewsPaginated returns all views across tenants with filters and pagination.
+// Joins tenant_views with tenants to get tenant_name.
+func (r *TenantRepo) ListAllViewsPaginated(ctx context.Context, filter usecase.ViewListFilter, params domain.PaginationParams) ([]usecase.ViewListItem, int, error) {
+	var conditions []string
+	var args []interface{}
+	argIdx := 1
+
+	if filter.Tenant != "" {
+		conditions = append(conditions, fmt.Sprintf("(t.name ILIKE $%d OR t.id::text = $%d)", argIdx, argIdx+1))
+		args = append(args, "%"+filter.Tenant+"%", filter.Tenant)
+		argIdx += 2
+	}
+
+	if filter.Status != "" {
+		var isValid bool
+		switch strings.ToLower(filter.Status) {
+		case "valid":
+			isValid = true
+		case "invalid":
+			isValid = false
+		default:
+			return nil, 0, fmt.Errorf("invalid status filter: %s (valid values: valid, invalid)", filter.Status)
+		}
+		conditions = append(conditions, fmt.Sprintf("tv.is_valid = $%d", argIdx))
+		args = append(args, isValid)
+		argIdx++
+	}
+
+	if filter.Search != "" {
+		conditions = append(conditions, fmt.Sprintf("tv.name ILIKE $%d", argIdx))
+		args = append(args, "%"+filter.Search+"%")
+		argIdx++
+	}
+
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	// Count total matching rows
+	countQuery := fmt.Sprintf(`
+		SELECT COUNT(*)
+		FROM tenant_views tv
+		JOIN tenants t ON t.id = tv.tenant_id
+		%s`, whereClause)
+
+	var total int
+	if err := r.pool.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count all views: %w", err)
+	}
+
+	// Fetch paginated results
+	query := fmt.Sprintf(`
+		SELECT tv.id, tv.tenant_id, t.name AS tenant_name, tv.name AS view_name,
+		       tv.response_format, COALESCE(jsonb_array_length(tv.restricted_fields), 0) AS restricted_fields_count,
+		       tv.is_valid, tv.created_at
+		FROM tenant_views tv
+		JOIN tenants t ON t.id = tv.tenant_id
+		%s
+		ORDER BY tv.created_at DESC
+		LIMIT $%d OFFSET $%d`, whereClause, argIdx, argIdx+1)
+
+	args = append(args, params.Limit, params.Offset)
+
+	rows, err := r.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list all views: %w", err)
+	}
+	defer rows.Close()
+
+	var views []usecase.ViewListItem
+	for rows.Next() {
+		var item usecase.ViewListItem
+		var createdAt time.Time
+
+		if err := rows.Scan(
+			&item.ID,
+			&item.TenantID,
+			&item.TenantName,
+			&item.ViewName,
+			&item.ResponseFormat,
+			&item.RestrictedFieldsCount,
+			&item.IsValid,
+			&createdAt,
+		); err != nil {
+			return nil, 0, fmt.Errorf("scan view list item: %w", err)
+		}
+
+		item.CreatedAt = createdAt.Format(time.RFC3339)
+		views = append(views, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate all views: %w", err)
+	}
+
+	return views, total, nil
 }
 
 // scanView scans a single view row from a QueryRow result.

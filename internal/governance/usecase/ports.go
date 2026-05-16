@@ -46,6 +46,25 @@ type AuditFilter struct {
 	Status    string
 }
 
+// ViewListFilter holds filter criteria for the all-views list endpoint.
+type ViewListFilter struct {
+	Tenant string // filter by tenant name or ID
+	Status string // "valid" or "invalid"
+	Search string // case-insensitive partial match on view name
+}
+
+// ViewListItem represents a single view in the all-views list response.
+type ViewListItem struct {
+	ID                    string `json:"id"`
+	TenantID              string `json:"tenant_id"`
+	TenantName            string `json:"tenant_name"`
+	ViewName              string `json:"view_name"`
+	ResponseFormat        string `json:"response_format"`
+	RestrictedFieldsCount int    `json:"restricted_fields_count"`
+	IsValid               bool   `json:"is_valid"`
+	CreatedAt             string `json:"created_at"`
+}
+
 // RelationRepository is the port interface for cross-service relation operations.
 type RelationRepository interface {
 	CreateCrossServiceRelation(ctx context.Context, rel *domain.CrossServiceRelation) error
