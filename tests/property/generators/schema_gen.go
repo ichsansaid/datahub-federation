@@ -2,6 +2,7 @@ package generators
 
 import (
 	"fmt"
+	"time"
 
 	govdomain "github.com/datahub-federation/datahub-federation/internal/governance/domain"
 	"pgregory.net/rapid"
@@ -234,4 +235,54 @@ func deepCopySchema(src SchemaMetadataConfig) SchemaMetadataConfig {
 		}
 	}
 	return SchemaMetadataConfig{Entities: entities}
+}
+
+// SchemaVersionConfig wraps a generated schema version for testing.
+type SchemaVersionConfig struct {
+	ID          string
+	ServiceName string
+	Version     int
+	Schema      SchemaMetadataConfig
+}
+
+// ToDomainVersion converts SchemaVersionConfig to the governance domain SchemaVersion.
+func (s SchemaVersionConfig) ToDomainVersion() govdomain.SchemaVersion {
+	return govdomain.SchemaVersion{
+		ID:          s.ID,
+		ServiceName: s.ServiceName,
+		Version:     s.Version,
+		Schema:      s.Schema.ToDomain(),
+		CreatedAt:   time.Now(),
+	}
+}
+
+// SchemaVersionGen generates a slice of 2-5 SchemaVersionConfigs for the same service,
+// each with a distinct version number and distinct schema metadata.
+// The versions are returned in random order (not sorted).
+func SchemaVersionGen(t *rapid.T, serviceName string) []SchemaVersionConfig {
+	count := rapid.IntRange(2, 5).Draw(t, "versionCount")
+
+	// Generate distinct version numbers
+	versionSet := map[int]bool{}
+	versions := make([]int, 0, count)
+	for len(versions) < count {
+		v := rapid.IntRange(1, 100).Draw(t, fmt.Sprintf("version_%d", len(versions)))
+		if !versionSet[v] {
+			versionSet[v] = true
+			versions = append(versions, v)
+		}
+	}
+
+	configs := make([]SchemaVersionConfig, count)
+	for i := 0; i < count; i++ {
+		schema := GenSchemaMetadata(t, fmt.Sprintf("sv_%d_schema", i))
+		configs[i] = SchemaVersionConfig{
+			ID:          fmt.Sprintf("sv-%s-%d", serviceName, versions[i]),
+			ServiceName: serviceName,
+			Version:     versions[i],
+			Schema:      schema,
+		}
+	}
+
+	return configs
 }
