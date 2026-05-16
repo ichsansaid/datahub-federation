@@ -1,77 +1,251 @@
 # Datahub Federation
 
-A federated data gateway that orchestrates GraphQL queries across multiple API sources, providing unified access through tenant-scoped views with schema governance, access control, and audit logging.
+**A schema-governed API federation platform for multi-tenant data access.**
+
+Datahub Federation orchestrates data from multiple GraphQL API sources into unified, tenant-scoped views — with schema versioning, field-level access control, and response transformation built in.
+
+## The Problem
+
+Modern platforms often have dozens of backend services, each owning a slice of the data. Tenants (API consumers) need data from multiple services in a single call, but:
+
+- **No unified access layer** — tenants must know about each service individually
+- **No field-level governance** — sensitive fields leak across tenant boundaries
+- **No schema evolution control** — breaking changes propagate silently
+- **No per-tenant response shaping** — every consumer gets the same flat structure
+
+Existing solutions don't quite fit:
+
+| | Apollo Federation | Hasura | **Datahub Federation** |
+|---|---|---|---|
+| **Schema ownership** | Each service owns its subgraph | Hasura owns the schema (DB-first) | Services own schemas, governance layer validates |
+| **Composition model** | Supergraph composition at build time | Auto-generated from DB schema | Runtime orchestration from registered schemas |
+| **Multi-tenancy** | Not built-in (custom auth per service) | Row-level security per role | First-class: per-tenant views, field masking, response templates |
+| **Response shaping** | Client decides via query | Client decides via query | **Server-side**: admin defines response templates per tenant view |
+| **Schema governance** | Schema checks in CI | N/A (DB migrations) | Confluent-style compatibility modes (backward, forward, full, none) |
+| **Field masking** | Manual per-resolver | Column permissions per role | Declarative per-view restricted fields, stripped at runtime |
+| **Service registration** | Manual schema stitching | Auto-introspection from DB | **Auto-sync at startup** — services register schemas on boot |
+| **Audit trail** | External tooling needed | External tooling needed | Built-in: who queried what, when, how long |
+
+### When to use Datahub Federation
+
+- You have **multiple backend services** exposing GraphQL endpoints
+- You need **different API consumers (tenants)** to see different slices of data
+- You want **schema governance** without blocking deployments
+- You need **field-level access control** without modifying source services
+- You want **response restructuring** (flat → nested) without client-side logic
+
+### When NOT to use it
+
+- You have a single database and want auto-generated GraphQL → use Hasura
+- You need client-driven query flexibility with no governance → use Apollo
+- You don't have multi-tenant requirements → a simple API gateway suffices
+
+## How It Works
+
+```
+                         ┌─────────────────────┐
+                         │   Tenant (Consumer)  │
+                         └──────────┬──────────┘
+                                    │ X-API-Key
+                                    ▼
+                         ┌─────────────────────┐
+                         │  Federation Engine   │
+                         │    (Data Plane)      │
+                         │                     │
+                         │  • Auth (API Key)    │
+                         │  • View resolution   │
+                         │  • Concurrent fetch  │
+                         │  • Transform & mask  │
+                         │  • Audit logging     │
+                         └───┬─────────────┬───┘
+                             │             │
+              ┌──────────────┘             └──────────────┐
+              ▼                                           ▼
+   ┌─────────────────┐                        ┌─────────────────┐
+   │  Service A       │                        │  Service B       │
+   │  (GraphQL)       │                        │  (GraphQL)       │
+   └─────────────────┘                        └─────────────────┘
+              │                                           │
+              └──────────────┐             ┌──────────────┘
+                             ▼             ▼
+                         ┌─────────────────────┐
+                         │ Governance Registry  │
+                         │  (Control Plane)     │
+                         │                     │
+                         │  • Schema registry   │
+                         │  • Tenant policies   │
+                         │  • Service discovery │
+                         │  • RBAC              │
+                         └─────────────────────┘
+```
+
+**1. Services register schemas on startup** — Each API source calls `datahub.Sync()` at boot, sending its entities, fields, and intra-service relations to the Governance Registry.
+
+**2. Admin configures tenants and views** — Platform engineers define who can access what: which entities, which fields are restricted, and how the response should be shaped (flat or nested template).
+
+**3. Tenants query through Federation Engine** — A single `GET /v1/data/{view}?entity=X&entity=Y` call triggers concurrent GraphQL queries to the relevant services, transforms the response per the view's template, strips restricted fields, and returns the result.
+
+## Key Concepts
+
+### Schema Governance
+
+Like Confluent Schema Registry for Kafka, but for API schemas:
+
+- **Compatibility modes**: `BACKWARD` (can only add fields), `FORWARD` (can only remove fields), `FULL` (no breaking changes), `NONE` (anything goes)
+- **Version history**: Every schema change creates a new version with a diff
+- **View validation**: When schemas change, affected tenant views are automatically flagged as invalid
+
+### Tenant Views
+
+A view defines how a specific tenant sees the data:
+
+```
+Tenant "acme-corp" → View "customer-orders"
+  ├── Response format: template (nested)
+  ├── Restricted fields: [customer.ssn, order.internal_notes]
+  └── Template:
+        Root: Customer
+        └── Children: Order (join: customer.id = order.customer_id)
+```
+
+### Response Transformation
+
+Two modes:
+
+- **Flatten** — Returns entities side-by-side as received from sources (like a SQL join result)
+- **Template** — Restructures into nested JSON based on admin-defined relationships (parent → children → grandchildren)
+
+### Cross-Service Relations
+
+Define relationships between entities from different services without modifying the services:
+
+```
+merchant-service.Product.merchant_id → customer-service.Customer.id
+```
+
+The Federation Engine uses these to join data across service boundaries.
 
 ## Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    Governance Dashboard (Next.js)                │
-│                         localhost:3000                           │
-└──────────────────────────────┬──────────────────────────────────┘
-                               │
-              ┌────────────────┼────────────────┐
-              ▼                                 ▼
-┌──────────────────────┐          ┌──────────────────────┐
-│  Governance Registry │          │  Federation Engine   │
-│   (Control Plane)    │          │    (Data Plane)      │
-│   localhost:8079     │          │   localhost:8081     │
-└──────────┬───────────┘          └──────────┬───────────┘
-           │                                 │
-           ▼                                 ▼
-┌──────────────────────┐          ┌──────────────────────┐
-│     PostgreSQL       │          │    API Sources       │
-│   localhost:5432     │          │  :8082, :8083, ...   │
-└──────────────────────┘          └──────────────────────┘
-```
-
-### Components
-
-| Component | Port | Description |
-|-----------|------|-------------|
-| **Governance Registry** | 8079 | Control plane — manages schemas, tenants, views, relations, RBAC, and audit |
-| **Federation Engine** | 8081 | Data plane — authenticates tenants via API key, orchestrates concurrent GraphQL queries to API sources |
-| **Governance Dashboard** | 3000 | Admin UI — Next.js app for managing the platform |
-| **PostgreSQL** | 5432 | Primary data store |
-| **Redis** | 6379 | Caching layer |
+| Component | Port | Role |
+|-----------|------|------|
+| **Governance Registry** | 8079 | Control plane — schema registry, tenant management, RBAC, audit |
+| **Federation Engine** | 8081 | Data plane — auth, orchestration, transformation, field masking |
+| **Dashboard** | 3000 | Admin UI (Next.js) |
+| **PostgreSQL** | 5432 | Metadata storage |
+| **Redis** | 6379 | Cache layer |
 
 ## Quick Start
 
 ### Prerequisites
 
 - Docker & Docker Compose
-- Go 1.25+ (for local development)
-- Node.js 18+ (for frontend development)
 
-### Run with Docker
+### Run
 
 ```bash
 docker compose up --build
 ```
 
-Access points:
-- Dashboard: http://localhost:3000
-- Governance API: http://localhost:8079
-- Federation API: http://localhost:8081
+Access:
+- **Dashboard**: http://localhost:3000 (admin / admin123)
+- **Governance API**: http://localhost:8079
+- **Federation API**: http://localhost:8081
 
-Default credentials:
-- Username: `admin`
-- Password: `admin123`
-
-### Local Development
+### Try a query
 
 ```bash
-# Start infrastructure only
+# Query federated data through a tenant view
+curl -H "X-API-Key: YOUR_TENANT_API_KEY" \
+  "http://localhost:8081/v1/data/my-view?entity=Merchant&entity=Product"
+```
+
+## Building an API Source
+
+API sources use the Base Contract Library (`pkg/datahub`) to register and sync:
+
+```go
+package main
+
+import "github.com/datahub-federation/datahub-federation/pkg/datahub"
+
+type Merchant struct {
+    MerchantID string  `datahub:"id"`
+    Name       string  `datahub:"field"`
+    Email      string  `datahub:"field"`
+}
+
+type Product struct {
+    ProductID  string  `datahub:"id"`
+    MerchantID string  `datahub:"field"`
+    Name       string  `datahub:"field"`
+    Price      float64 `datahub:"field"`
+}
+
+func main() {
+    // Register entities
+    datahub.Register("Merchant", Merchant{})
+    datahub.Register("Product", Product{})
+
+    // Declare intra-service relation
+    datahub.Relate("Product", "MerchantID", "Merchant", "MerchantID")
+
+    // Sync schema to Governance Registry on startup
+    datahub.Sync(datahub.SyncConfig{
+        GovernanceURL: "http://localhost:8079",
+        RootPath:      "/api/v1",
+        Services: []datahub.ServiceConfig{
+            {Name: "merchant-service", Path: "/merchants", Entities: []string{"Merchant", "Product"}},
+        },
+    })
+
+    // Start your GraphQL server...
+}
+```
+
+## Development
+
+### Local setup (without Docker)
+
+```bash
+# Start infrastructure
 docker compose up -d postgres redis
 
-# Run Governance Registry
-go run ./cmd/governance
-
-# Run Federation Engine
-go run ./cmd/federation
+# Run backend
+go run ./cmd/governance   # Control plane on :8079
+go run ./cmd/federation   # Data plane on :8081
 
 # Run frontend
-cd web && npm install && npm run dev
+cd web && npm install && npm run dev  # Dashboard on :3000
+```
+
+### Testing
+
+```bash
+# All Go tests (unit + property-based)
+make test
+
+# Property-based tests only
+make test-property
+
+# Frontend tests
+cd web && npx vitest run
+
+# With coverage
+make test-coverage
+```
+
+### Make commands
+
+```bash
+make build          # Build all binaries
+make test           # Run all tests
+make test-property  # Property-based tests only
+make lint           # golangci-lint
+make dev-up         # Start Docker environment
+make dev-down       # Stop Docker environment
+make tidy           # go mod tidy
+make clean          # Remove build artifacts
 ```
 
 ## Project Structure
@@ -80,133 +254,19 @@ cd web && npm install && npm run dev
 ├── cmd/
 │   ├── federation/       # Federation Engine entry point
 │   ├── governance/       # Governance Registry entry point
-│   └── schema-gen/       # Schema generation CLI
+│   └── schema-gen/       # Schema generation CLI (optional)
+├── pkg/datahub/          # Base Contract Library (imported by API sources)
 ├── internal/
-│   ├── federation/       # Federation Engine internals
-│   │   ├── adapter/      # HTTP handlers, PostgreSQL, GraphQL client, cache
-│   │   ├── domain/       # Core domain types (Tenant, View, Bundle)
-│   │   ├── port/         # Interface definitions
-│   │   └── usecase/      # Orchestrator, validator, transformer, filter
-│   ├── governance/       # Governance Registry internals
-│   │   ├── adapter/      # HTTP handlers, PostgreSQL, JWT auth
-│   │   ├── domain/       # Core domain types (Schema, User, Permission)
-│   │   └── usecase/      # Schema registry, tenant policy, service discovery
-│   └── shared/
-│       └── migrations/   # SQL migrations
-├── pkg/datahub/          # Shared library (auth, cache, GraphQL client)
-├── tests/
-│   ├── property/         # Go property-based tests (rapid)
-│   ├── integration/      # Integration tests
-│   └── unit/             # Unit tests
-├── web/                  # Next.js frontend (Governance Dashboard)
-│   ├── src/
-│   │   ├── app/          # Pages (Next.js App Router)
-│   │   ├── features/     # Feature modules (DDD structure)
-│   │   ├── shared/       # Shared utilities, components, config
-│   │   └── components/   # UI components
-│   └── __tests__/        # Frontend tests (vitest + fast-check)
+│   ├── federation/       # Data plane (clean architecture)
+│   ├── governance/       # Control plane (clean architecture)
+│   └── shared/migrations/
+├── web/                  # Governance Dashboard (Next.js)
 ├── examples/             # Example API source services
-├── iterations/           # Iteration summaries
-└── .kiro/specs/          # Feature specifications
+├── tests/property/       # Property-based tests (rapid + fast-check)
+└── docker-compose.yml
 ```
 
-## Features
-
-### Governance Registry (Admin API)
-
-- **Schema Registry** — Version-controlled schema management with compatibility checks (backward, forward, full, none)
-- **Tenant Management** — Multi-tenant with API key authentication
-- **View Configuration** — Per-tenant views with response format (flatten/template), restricted fields, and validation
-- **Cross-Service Relations** — Define relationships between entities across services
-- **RBAC** — JWT-based auth with roles (admin, operator, viewer) and granular permissions
-- **Audit Logging** — Query audit trail with filters (tenant, view, date range, status)
-- **Entity LOV** — List of values for entities/fields per service from schema sync
-- **API Playground** — Proxy endpoint for testing queries
-
-### Federation Engine (Data Plane)
-
-- **API Key Authentication** — Tenant identification via `X-API-Key` header
-- **View-Based Access** — Queries scoped to tenant's view configuration
-- **Concurrent Orchestration** — Worker pool dispatches parallel GraphQL queries to API sources
-- **Response Transformation** — Flatten or template-based response restructuring
-- **Field Filtering** — Automatic removal of restricted fields
-- **Partial Failure Handling** — Returns 207 on partial success, 502 on total failure
-
-### Governance Dashboard
-
-- **Services** — View registered API sources, set base URLs, manage compatibility
-- **Tenants** — Create/manage tenants, configure views
-- **Relations** — Define cross-service relations with cascading entity/field dropdowns
-- **Views** — Cross-tenant view list with filters (tenant, status, search)
-- **Schemas** — Browse schema versions with change diffs
-- **Audit** — Query audit logs with filters
-- **Playground** — Interactive query testing with Monaco Editor and query history
-
-## Testing
-
-```bash
-# Run all Go tests
-make test
-
-# Run property-based tests only
-make test-property
-
-# Run with coverage
-make test-coverage
-
-# Run frontend tests
-cd web && npx vitest run
-```
-
-### Test Strategy
-
-- **Property-Based Testing** — Core correctness properties validated with `pgregory.net/rapid` (Go) and `fast-check` (TypeScript)
-- **Unit Tests** — Handler, use case, and utility tests
-- **Integration Tests** — Schema sync roundtrip tests
-
-## API Overview
-
-### Governance Registry (port 8079)
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/admin/auth/login` | Authenticate and get JWT |
-| GET | `/admin/services` | List registered services |
-| POST | `/admin/sync` | Sync schema from API sources |
-| GET | `/admin/services/:name/entities` | Get entities for a service (LOV) |
-| GET | `/admin/tenants` | List tenants |
-| POST | `/admin/tenants` | Create tenant |
-| GET | `/admin/tenants/:id/views` | List tenant views |
-| POST | `/admin/tenants/:id/views` | Create view |
-| GET | `/admin/views` | List all views (cross-tenant) |
-| GET | `/admin/relations/cross-service` | List cross-service relations |
-| POST | `/admin/relations/cross-service` | Create relation |
-| GET | `/admin/schemas/:service/versions` | Schema version history |
-| GET | `/admin/audit` | Query audit logs |
-| POST | `/admin/playground/query` | Playground proxy |
-
-### Federation Engine (port 8081)
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/v1/data/:view?entity=X&entity=Y` | Fetch federated data |
-| GET | `/health` | Health check |
-
-## Make Commands
-
-```bash
-make build          # Build all binaries
-make test           # Run all tests
-make test-property  # Run property tests only
-make test-coverage  # Run tests with coverage report
-make lint           # Run golangci-lint
-make dev-up         # Start Docker environment
-make dev-down       # Stop Docker environment
-make tidy           # Go mod tidy
-make clean          # Remove build artifacts
-```
-
-## Environment Variables
+## Configuration
 
 ### Governance Registry
 
@@ -214,8 +274,7 @@ make clean          # Remove build artifacts
 |----------|---------|-------------|
 | `DATABASE_URL` | — | PostgreSQL connection string |
 | `REDIS_URL` | — | Redis connection string |
-| `PORT` | `8079` | HTTP server port |
-| `CACHE_TTL` | `300` | Cache TTL in seconds |
+| `PORT` | `8079` | Server port |
 
 ### Federation Engine
 
@@ -223,9 +282,11 @@ make clean          # Remove build artifacts
 |----------|---------|-------------|
 | `DATABASE_URL` | — | PostgreSQL connection string |
 | `REDIS_ADDR` | `localhost:6379` | Redis address |
-| `FEDERATION_PORT` | `8080` | HTTP server port |
+| `FEDERATION_PORT` | `8080` | Server port |
 | `WORKER_POOL_SIZE` | `100` | Max concurrent fetch workers |
-| `API_KEY_HEADER` | `X-API-Key` | Header name for API key auth |
+| `API_KEY_HEADER` | `X-API-Key` | Auth header name |
 | `GRAPHQL_TIMEOUT` | `30s` | Per-source query timeout |
-| `CACHE_TTL` | `5m` | Cache TTL |
-| `AUDIT_BUFFER_SIZE` | `1000` | Async audit log buffer |
+
+## License
+
+[MIT](LICENSE)

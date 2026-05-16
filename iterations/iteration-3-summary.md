@@ -215,6 +215,7 @@ Browser → POST http://localhost:8081/v1/service/{serviceName}/graphql (Direct 
 |-----|----------|
 | Playground refactor: client-direct instead of proxy | **Critical** |
 | API key auto-fill from selected tenant | **Critical** |
+| Playground: Query builder UI — tombol entity/field picker untuk construct query (seperti Hasura Explorer) | High |
 | Edit View: Root Entity dan Fields harus dropdown (LOV dari schema sync), bukan free text | High |
 | Edit View: Pindah dari modal ke halaman/menu terpisah (less compact, better UX) | High |
 | E2E tests (Playwright/Cypress) | Medium |
