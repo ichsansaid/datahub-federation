@@ -8,8 +8,10 @@ const navItems = [
   { href: "/services", label: "Services", icon: "🔌" },
   { href: "/tenants", label: "Tenants", icon: "👥" },
   { href: "/relations", label: "Relations", icon: "🔗" },
+  { href: "/views", label: "Views", icon: "👁️" },
   { href: "/schemas", label: "Schemas", icon: "📋" },
   { href: "/audit", label: "Audit Logs", icon: "📝" },
+  { href: "/playground", label: "Playground", icon: "🧪" },
 ];
 
 export function Sidebar() {
