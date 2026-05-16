@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"reflect"
 	"time"
@@ -129,16 +128,7 @@ func (sr *SchemaRegistry) ListSchemaVersions(ctx context.Context, serviceName st
 	return sr.repo.ListSchemaVersions(ctx, serviceName, params)
 }
 
-// generateVersionID creates a unique version ID using a UUID-like format.
+// generateVersionID creates a deterministic version ID from service name and version number.
 func generateVersionID(serviceName string, version int) string {
-	// Generate a deterministic UUID v5-like ID from service name and version
-	// Using a simple approach: hash the combination into a UUID format
-	data := fmt.Sprintf("%s:%d:%d", serviceName, version, time.Now().UnixNano())
-	h := fmt.Sprintf("%x", sha256Sum(data))
-	// Format as UUID: 8-4-4-4-12
-	return fmt.Sprintf("%s-%s-%s-%s-%s", h[0:8], h[8:12], h[12:16], h[16:20], h[20:32])
-}
-
-func sha256Sum(s string) [32]byte {
-	return sha256.Sum256([]byte(s))
+	return fmt.Sprintf("%s-v%d", serviceName, version)
 }
