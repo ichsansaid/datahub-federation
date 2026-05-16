@@ -218,6 +218,7 @@ Browser → POST http://localhost:8081/v1/service/{serviceName}/graphql (Direct 
 | Playground: Query builder UI — tombol entity/field picker untuk construct query (seperti Hasura Explorer) | High |
 | Edit View: Root Entity dan Fields harus dropdown (LOV dari schema sync), bukan free text | High |
 | Edit View: Pindah dari modal ke halaman/menu terpisah (less compact, better UX) | High |
+| Schema page: Tampilkan detail schema (entities, fields, types) dalam view-only mode | High |
 | E2E tests (Playwright/Cypress) | Medium |
 | User management page | Low |
 | Dark mode | Low |
