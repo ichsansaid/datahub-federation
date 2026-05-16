@@ -110,6 +110,9 @@ func (m *syncPropMockTenantRepo) DeleteView(_ context.Context, _ string) error {
 func (m *syncPropMockTenantRepo) ViewNameExists(_ context.Context, _, _ string) (bool, error) {
 	return false, nil
 }
+func (m *syncPropMockTenantRepo) ListAllViewsPaginated(_ context.Context, _ usecase.ViewListFilter, _ domain.PaginationParams) ([]usecase.ViewListItem, int, error) {
+	return nil, 0, nil
+}
 
 // --- Helper to create the handler for property tests ---
 

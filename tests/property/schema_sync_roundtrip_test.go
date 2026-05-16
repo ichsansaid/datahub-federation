@@ -132,6 +132,9 @@ func (m *roundTripTenantRepo) DeleteView(_ context.Context, _ string) error { re
 func (m *roundTripTenantRepo) ViewNameExists(_ context.Context, _, _ string) (bool, error) {
 	return false, nil
 }
+func (m *roundTripTenantRepo) ListAllViewsPaginated(_ context.Context, _ usecase.ViewListFilter, _ domain.PaginationParams) ([]usecase.ViewListItem, int, error) {
+	return nil, 0, nil
+}
 
 // --- Test environment for round-trip property tests ---
 

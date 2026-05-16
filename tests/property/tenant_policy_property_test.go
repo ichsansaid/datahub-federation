@@ -130,6 +130,10 @@ func (m *propTenantRepository) ViewNameExists(_ context.Context, tenantID, viewN
 	return false, nil
 }
 
+func (m *propTenantRepository) ListAllViewsPaginated(_ context.Context, _ usecase.ViewListFilter, _ domain.PaginationParams) ([]usecase.ViewListItem, int, error) {
+	return nil, 0, nil
+}
+
 // --- Mock SchemaRepository for Property Tests ---
 
 type propSchemaRepository struct {

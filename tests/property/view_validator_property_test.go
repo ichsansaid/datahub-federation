@@ -132,6 +132,10 @@ func (m *viewValPropTenantRepository) ViewNameExists(_ context.Context, tenantID
 	return false, nil
 }
 
+func (m *viewValPropTenantRepository) ListAllViewsPaginated(_ context.Context, _ usecase.ViewListFilter, _ domain.PaginationParams) ([]usecase.ViewListItem, int, error) {
+	return nil, 0, nil
+}
+
 // --- Generators ---
 // Uses genEntityName and genFieldName from compatibility_property_test.go
 

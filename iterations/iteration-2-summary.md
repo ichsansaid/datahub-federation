@@ -279,6 +279,9 @@ cd web && npx vitest --run
 
 | Gap | Priority |
 |-----|----------|
+| Cross-Service Relations: Entity field harus LOV (List of Values) dari registered entities, bukan free text input | High |
+| Views list page — halaman untuk melihat semua views yang sudah dibuat | High |
+| API Playground — UI untuk hit semua services dan views (seperti GraphQL Playground/GraphiQL) | High |
 | E2E tests (Playwright/Cypress) | Medium |
 | URL query param sync for pagination | Medium |
 | User management page (admin panel) | Low |
@@ -291,3 +294,29 @@ cd web && npx vitest --run
 | Property 26 (Cache-First Read Pattern) | Medium |
 | Load testing / benchmarks | Medium |
 | Frontend component tests (more coverage) | Low |
+
+---
+
+## Iteration 3 — Planned Features
+
+### 1. Entity List of Values (LOV) pada Cross-Service Relations
+
+Saat ini field Entity di form Create Relation adalah free text input. Di iterasi selanjutnya:
+- Entity dropdown harus menampilkan list entities yang sudah ter-register per service (dari schema sync)
+- Mungkin perlu dedicated entity table/endpoint (`GET /admin/services/:service/entities`)
+- Field dropdown juga harus menampilkan fields dari entity yang dipilih
+
+### 2. Views List Page
+
+Halaman dedicated untuk melihat semua views yang sudah dibuat across all tenants:
+- List semua views dengan info: tenant, view name, entities, response format, status
+- Filter by tenant
+- Quick link ke detail/edit view
+
+### 3. API Playground (GraphQL UI)
+
+UI interaktif untuk testing Federation Engine:
+- Bisa pilih service dan hit endpoint-nya langsung
+- Bisa pilih tenant + view dan execute query via Federation Engine
+- Mirip GraphiQL/GraphQL Playground tapi terintegrasi di dashboard
+- Menampilkan response, timing, dan errors

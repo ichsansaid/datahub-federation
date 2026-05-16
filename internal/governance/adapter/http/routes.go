@@ -14,6 +14,7 @@ func NewRouter(
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
 	authMiddleware *GovAuthMiddleware,
+	playgroundHandler *PlaygroundHandler,
 ) *gin.Engine {
 	router := gin.New()
 	router.Use(gin.Logger(), gin.Recovery())
@@ -52,11 +53,15 @@ func NewRouter(
 			protected.GET("/tenants/:tenantID/views/:viewName/docs", RequirePermission(domain.PermManageViews), adminHandler.HandleGenerateDoc)
 			protected.PUT("/views/:viewID", RequirePermission(domain.PermManageViews), adminHandler.HandleUpdateView)
 			protected.DELETE("/views/:viewID", RequirePermission(domain.PermManageViews), adminHandler.HandleDeleteView)
+			protected.GET("/views", RequirePermission(domain.PermManageViews), adminHandler.HandleListAllViews)
 
 			// Service management (requires manage_services)
 			protected.GET("/services", RequirePermission(domain.PermManageServices), adminHandler.HandleListServices)
 			protected.PUT("/services/:serviceName/base-url", RequirePermission(domain.PermManageServices), adminHandler.HandleSetBaseURL)
 			protected.PUT("/services/:serviceName/compatibility", RequirePermission(domain.PermManageServices), adminHandler.HandleSetCompatibility)
+
+			// Entity LOV (requires manage_relations — needed for relation form)
+			protected.GET("/services/:serviceName/entities", RequirePermission(domain.PermManageRelations), adminHandler.HandleListServiceEntities)
 
 			// Cross-service relations (requires manage_relations)
 			protected.POST("/relations/cross-service", RequirePermission(domain.PermManageRelations), adminHandler.HandleCreateCrossServiceRelation)
@@ -65,6 +70,9 @@ func NewRouter(
 
 			// Audit logs (requires view_audit)
 			protected.GET("/audit", RequirePermission(domain.PermViewAudit), adminHandler.HandleListAuditLogs)
+
+			// API Playground (requires view_audit — read-only query execution)
+			protected.POST("/playground/query", RequirePermission(domain.PermViewAudit), playgroundHandler.HandlePlaygroundQuery)
 
 			// Schema versions (requires manage_schemas)
 			protected.GET("/schemas/:service/versions", RequirePermission(domain.PermManageSchemas), adminHandler.HandleListSchemaVersions)

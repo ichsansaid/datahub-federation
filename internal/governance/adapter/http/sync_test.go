@@ -166,6 +166,10 @@ func (m *mockTenantRepo) ViewNameExists(_ context.Context, _, _ string) (bool, e
 	return false, nil
 }
 
+func (m *mockTenantRepo) ListAllViewsPaginated(_ context.Context, _ usecase.ViewListFilter, _ domain.PaginationParams) ([]usecase.ViewListItem, int, error) {
+	return nil, 0, nil
+}
+
 // --- Helper functions ---
 
 func createTestHandler() (*SyncHandler, *mockSchemaRepo, *mockServiceRepo) {

@@ -125,6 +125,10 @@ func (m *docGenPropTenantRepository) ViewNameExists(_ context.Context, tenantID,
 	return false, nil
 }
 
+func (m *docGenPropTenantRepository) ListAllViewsPaginated(_ context.Context, _ usecase.ViewListFilter, _ domain.PaginationParams) ([]usecase.ViewListItem, int, error) {
+	return nil, 0, nil
+}
+
 // --- Mock DocGenerator SchemaRepository ---
 
 type docGenPropSchemaRepository struct {

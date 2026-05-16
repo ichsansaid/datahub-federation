@@ -81,9 +81,10 @@ func main() {
 	authHandler := handler.NewAuthHandler(authProvider)
 	userHandler := handler.NewUserHandler(userRepo)
 	authMiddleware := handler.NewGovAuthMiddleware(authProvider)
+	playgroundHandler := handler.NewPlaygroundHandler(tenantPolicy, serviceRepo, getEnv("FEDERATION_ENGINE_URL", "http://localhost:8081"))
 
 	// Create router and HTTP server.
-	router := handler.NewRouter(syncHandler, adminHandler, authHandler, userHandler, authMiddleware)
+	router := handler.NewRouter(syncHandler, adminHandler, authHandler, userHandler, authMiddleware, playgroundHandler)
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
 		Handler:      router,

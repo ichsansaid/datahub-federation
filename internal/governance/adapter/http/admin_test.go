@@ -227,6 +227,10 @@ func (m *mockAdminTenantRepo) ViewNameExists(_ context.Context, tenantID, viewNa
 	return m.nameExists[key], nil
 }
 
+func (m *mockAdminTenantRepo) ListAllViewsPaginated(_ context.Context, _ usecase.ViewListFilter, _ domain.PaginationParams) ([]usecase.ViewListItem, int, error) {
+	return nil, 0, nil
+}
+
 // mockCachePort implements usecase.CachePort for testing.
 type mockCachePort struct{}
 
