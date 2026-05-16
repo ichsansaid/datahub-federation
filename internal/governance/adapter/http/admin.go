@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -82,7 +83,7 @@ type viewResponse struct {
 	TenantID         string   `json:"tenant_id"`
 	Name             string   `json:"name"`
 	ResponseFormat   string   `json:"response_format"`
-	RestrictedFields []string `json:"restricted_fields,omitempty"`
+	RestrictedFields []string `json:"restricted_fields"`
 	IsValid          bool     `json:"is_valid"`
 	CreatedAt        string   `json:"created_at"`
 	UpdatedAt        string   `json:"updated_at"`
@@ -626,4 +627,91 @@ func (h *AdminHandler) HandleDeleteCrossServiceRelation(c *gin.Context) {
 	}
 
 	JSendSuccess(c, http.StatusOK, nil)
+}
+
+// --- Views List handler ---
+
+// HandleListAllViews handles GET /admin/views.
+// Returns a paginated list of all views across all tenants with optional filters.
+func (h *AdminHandler) HandleListAllViews(c *gin.Context) {
+	params, err := domain.ParsePagination(c.Query("limit"), c.Query("offset"))
+	if err != nil {
+		JSendFail(c, http.StatusBadRequest, gin.H{"pagination": err.Error()})
+		return
+	}
+
+	filter := usecase.ViewListFilter{
+		Tenant: c.Query("tenant"),
+		Status: c.Query("status"),
+		Search: c.Query("search"),
+	}
+
+	views, total, err := h.tenantPolicy.ListAllViews(c.Request.Context(), filter, params)
+	if err != nil {
+		JSendError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	if views == nil {
+		views = []usecase.ViewListItem{}
+	}
+
+	meta := domain.NewPaginationMetadata(params, total)
+	JSendSuccess(c, http.StatusOK, gin.H{"views": views, "pagination": meta})
+}
+
+// --- Entity LOV types ---
+
+// entityResponse is the API response for a single entity.
+type entityResponse struct {
+	Name   string          `json:"name"`
+	Fields []fieldResponse `json:"fields"`
+}
+
+// fieldResponse is the API response for a single field within an entity.
+type fieldResponse struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	IsID bool   `json:"is_id"`
+}
+
+// HandleListServiceEntities handles GET /admin/services/:serviceName/entities.
+// Extracts entities and fields from the latest schema version's metadata.
+func (h *AdminHandler) HandleListServiceEntities(c *gin.Context) {
+	serviceName := c.Param("serviceName")
+
+	// Get latest schema version for this service
+	latestVersion, err := h.schemaRegistry.GetLatest(c.Request.Context(), serviceName)
+	if err != nil {
+		JSendError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if latestVersion == nil {
+		JSendFail(c, http.StatusNotFound, gin.H{
+			"service": fmt.Sprintf("service '%s' not found or has no schema versions", serviceName),
+		})
+		return
+	}
+
+	// Convert domain entities to response format
+	entities := make([]entityResponse, 0, len(latestVersion.Schema.Entities))
+	for _, e := range latestVersion.Schema.Entities {
+		fields := make([]fieldResponse, 0, len(e.Fields))
+		for _, f := range e.Fields {
+			fields = append(fields, fieldResponse{
+				Name: f.Name,
+				Type: f.Type,
+				IsID: f.IsID,
+			})
+		}
+		entities = append(entities, entityResponse{
+			Name:   e.Name,
+			Fields: fields,
+		})
+	}
+
+	// Sort entities alphabetically by name
+	sort.Slice(entities, func(i, j int) bool { return entities[i].Name < entities[j].Name })
+
+	JSendSuccess(c, http.StatusOK, gin.H{"entities": entities})
 }

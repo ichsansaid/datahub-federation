@@ -139,7 +139,7 @@ export default function TenantDetailPage() {
       header: "Restricted Fields",
       render: (view: TenantView) => (
         <span className="text-gray-600 text-sm">
-          {view.restricted_fields.length > 0
+          {(view.restricted_fields?.length ?? 0) > 0
             ? `${view.restricted_fields.length} fields`
             : "None"}
         </span>
