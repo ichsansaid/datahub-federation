@@ -216,6 +216,9 @@ Browser → POST http://localhost:8081/v1/service/{serviceName}/graphql (Direct 
 | Playground refactor: client-direct instead of proxy | **Critical** |
 | API key auto-fill from selected tenant | **Critical** |
 | Playground: Query builder UI — tombol entity/field picker untuk construct query (seperti Hasura Explorer) | High |
+| View detail page: tampilkan entities yang bisa diakses oleh view + help construct query URL | High |
+| Entity whitelist per view: admin bisa restrict entity mana yang boleh di-query lewat view tertentu | High |
+| Playground: saat pilih view, otomatis tampilkan available entities untuk di-query | High |
 | Edit View: Root Entity dan Fields harus dropdown (LOV dari schema sync), bukan free text | High |
 | Edit View: Pindah dari modal ke halaman/menu terpisah (less compact, better UX) | High |
 | Schema page: Tampilkan detail schema (entities, fields, types) dalam view-only mode | High |
