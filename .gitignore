@@ -1,1 +1,54 @@
-node_modules
+# Dependencies
+node_modules/
+
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+vendor/
+governance
+federation
+
+# Next.js
+web/.next/
+web/out/
+web/node_modules/
+
+# Build
+dist/
+build/
+tmp/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Docker
+docker-compose.override.yml
+
+# Logs
+*.log
+
+# Coverage
+coverage/
+*.cover
+*.coverprofile
+
+# TypeScript
+web/tsconfig.tsbuildinfo
